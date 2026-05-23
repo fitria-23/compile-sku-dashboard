@@ -1,0 +1,1775 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SKU Upload Compiler</title>
+
+  <!-- TailwindCSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- PapaParse — CSV parsing -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+  <!-- SheetJS — XLSX reading -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ============================================================
+       DESIGN TOKENS
+    ============================================================ */
+    :root {
+      --font-sans: 'Plus Jakarta Sans', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+
+      /* Layout */
+      --sidebar-w: 200px;
+
+      /* Colors — Light Theme */
+      --bg:           #f0f2f5;
+      --bg-white:     #ffffff;
+      --sidebar-bg:   #1e3a8a;   /* deep blue */
+      --sidebar-active: #2563eb;
+
+      --text-primary: #111827;
+      --text-secondary:#6b7280;
+      --text-sidebar: rgba(255,255,255,0.75);
+      --text-sidebar-active: #ffffff;
+
+      --border:       #e5e7eb;
+
+      /* Stat card gradients */
+      --grad-blue:    linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
+      --grad-purple:  linear-gradient(135deg, #8b5cf6 0%, #a855f7 100%);
+      --grad-cyan:    linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%);
+      --grad-orange:  linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
+      --grad-green:   linear-gradient(135deg, #10b981 0%, #059669 100%);
+      --grad-red:     linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+
+      /* Accents */
+      --blue:   #3b82f6;
+      --green:  #10b981;
+      --orange: #f59e0b;
+      --red:    #ef4444;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+    }
+
+    /* ============================================================
+       SIDEBAR
+    ============================================================ */
+    #sidebar {
+      width: var(--sidebar-w);
+      min-height: 100vh;
+      background: var(--sidebar-bg);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      position: fixed;
+      top: 0; left: 0; bottom: 0;
+      z-index: 50;
+    }
+
+    .sidebar-logo {
+      padding: 20px 16px 16px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .sidebar-logo-icon {
+      width: 36px; height: 36px;
+      background: var(--blue);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .sidebar-logo-text {
+      font-size: 14px;
+      font-weight: 800;
+      color: #fff;
+      line-height: 1.2;
+    }
+
+    .sidebar-nav {
+      flex: 1;
+      padding: 16px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      color: var(--text-sidebar);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+      text-decoration: none;
+      border: none;
+      background: none;
+      width: 100%;
+      text-align: left;
+    }
+    .nav-item:hover { background: rgba(255,255,255,0.08); color: #fff; }
+    .nav-item.active { background: var(--sidebar-active); color: #fff; font-weight: 600; }
+    .nav-item svg { flex-shrink: 0; opacity: 0.85; }
+    .nav-item.active svg { opacity: 1; }
+
+    .sidebar-footer {
+      padding: 14px 12px;
+      border-top: 1px solid rgba(255,255,255,0.1);
+    }
+    .sidebar-secure-badge {
+      background: rgba(16,185,129,0.15);
+      border: 1px solid rgba(16,185,129,0.3);
+      border-radius: 8px;
+      padding: 10px 12px;
+      text-align: center;
+    }
+    .sidebar-secure-badge p {
+      color: rgba(255,255,255,0.6);
+      font-size: 10.5px;
+      line-height: 1.4;
+    }
+    .secure-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #10b981;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 20px;
+      margin-top: 6px;
+    }
+
+    /* ============================================================
+       MAIN AREA
+    ============================================================ */
+    #main {
+      margin-left: var(--sidebar-w);
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    /* ============================================================
+       TOP BAR
+    ============================================================ */
+    #topbar {
+      background: var(--bg-white);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .topbar-title { font-size: 22px; font-weight: 800; color: var(--text-primary); }
+    .topbar-title span { font-size: 20px; margin-left: 4px; }
+    .topbar-sub { font-size: 12px; color: var(--text-secondary); margin-top: 1px; }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .locale-chip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .delimiter-chip {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+    }
+    .theme-btn {
+      width: 34px; height: 34px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      color: var(--text-secondary);
+      transition: background 0.15s;
+    }
+    .theme-btn:hover { background: #f1f5f9; }
+
+    /* ============================================================
+       CONTENT AREA
+    ============================================================ */
+    #content {
+      padding: 24px 28px;
+      flex: 1;
+    }
+
+    /* ============================================================
+       CARDS
+    ============================================================ */
+    .card {
+      background: var(--bg-white);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+
+    /* ============================================================
+       UPLOAD PANELS
+    ============================================================ */
+    .upload-panel-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .step-badge {
+      width: 28px; height: 28px;
+      background: var(--blue);
+      color: #fff;
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .step-badge.green { background: #10b981; }
+
+    .panel-title { font-size: 14px; font-weight: 700; color: var(--text-primary); }
+    .panel-sub   { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; }
+
+    /* Drop zone */
+    .drop-zone {
+      border: 1.5px dashed #d1d5db;
+      border-radius: 10px;
+      padding: 28px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      background: #fafafa;
+    }
+    .drop-zone:hover, .drop-zone.drag-over {
+      border-color: var(--blue);
+      background: #eff6ff;
+    }
+    .drop-zone.loaded {
+      border-color: #10b981;
+      background: #f0fdf4;
+      border-style: solid;
+    }
+    .drop-icon {
+      width: 48px; height: 48px;
+      margin: 0 auto 10px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .drop-title { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+    .drop-sub   { font-size: 11.5px; color: var(--text-secondary); margin-top: 3px; }
+
+    /* File pills */
+    .file-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 20px;
+      padding: 3px 10px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #1d4ed8;
+      max-width: 200px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .file-pill-count {
+      background: var(--blue);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 20px;
+    }
+
+    /* ============================================================
+       SUMMARY SECTION
+    ============================================================ */
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .section-title { font-size: 14px; font-weight: 700; color: var(--text-primary); }
+    .section-sub   { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+    .btn-clear {
+      display: flex; align-items: center; gap: 5px;
+      background: #fff5f5;
+      border: 1px solid #fecaca;
+      color: #ef4444;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s;
+      font-family: var(--font-sans);
+    }
+    .btn-clear:hover { background: #fee2e2; }
+
+    /* ============================================================
+       STAT CARDS (colored gradient)
+    ============================================================ */
+    .stat-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 12px;
+    }
+
+    .stat-card {
+      border-radius: 14px;
+      padding: 18px 16px 16px;
+      color: #fff;
+      position: relative;
+      overflow: hidden;
+      min-height: 110px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .stat-card::after {
+      content: '';
+      position: absolute;
+      bottom: -20px; right: -20px;
+      width: 80px; height: 80px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.08);
+    }
+    .stat-card-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      opacity: 0.85;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .stat-card-value {
+      font-size: 30px;
+      font-weight: 800;
+      line-height: 1;
+      margin: 8px 0 2px;
+    }
+    .stat-card-sub {
+      font-size: 10.5px;
+      opacity: 0.75;
+    }
+    .stat-card-icon {
+      position: absolute;
+      top: 14px; right: 14px;
+      width: 32px; height: 32px;
+      background: rgba(255,255,255,0.18);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .grad-blue   { background: var(--grad-blue); }
+    .grad-purple { background: var(--grad-purple); }
+    .grad-cyan   { background: var(--grad-cyan); }
+    .grad-orange { background: var(--grad-orange); }
+    .grad-green  { background: var(--grad-green); }
+    .grad-red    { background: var(--grad-red); }
+
+    /* ============================================================
+       ACTION BUTTONS
+    ============================================================ */
+    .btn-process {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--grad-blue);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 14px 28px;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+      box-shadow: 0 4px 14px rgba(59,130,246,0.35);
+    }
+    .btn-process:hover:not(:disabled) { opacity: 0.9; transform: translateY(-1px); }
+    .btn-process:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; }
+
+    .btn-export {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--grad-green);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 14px 28px;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+      box-shadow: 0 4px 14px rgba(16,185,129,0.35);
+    }
+    .btn-export:hover:not(:disabled) { opacity: 0.9; transform: translateY(-1px); }
+    .btn-export:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; }
+
+    .secure-info-card {
+      flex: 1;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .secure-info-icon {
+      width: 36px; height: 36px;
+      background: #dcfce7;
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .secure-check {
+      width: 20px; height: 20px;
+      background: var(--green);
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+
+    /* ============================================================
+       FEATURE CARDS (bottom row)
+    ============================================================ */
+    .feature-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+    }
+    .feature-card {
+      background: var(--bg-white);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .feature-icon {
+      width: 36px; height: 36px;
+      border-radius: 9px;
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 10px;
+    }
+    .feature-title { font-size: 13px; font-weight: 700; color: var(--text-primary); margin-bottom: 4px; }
+    .feature-desc  { font-size: 11.5px; color: var(--text-secondary); line-height: 1.5; }
+    .feature-desc code {
+      background: #f1f5f9;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: #1d4ed8;
+    }
+
+    /* ============================================================
+       PREVIEW TABLE
+    ============================================================ */
+    .table-wrap {
+      overflow: auto;
+      max-height: 440px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .table-wrap::-webkit-scrollbar { width: 5px; height: 5px; }
+    .table-wrap::-webkit-scrollbar-track { background: #f1f5f9; }
+    .table-wrap::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+
+    table { border-collapse: collapse; width: 100%; }
+    thead th {
+      position: sticky; top: 0; z-index: 10;
+      background: #f8fafc;
+      padding: 10px 14px;
+      text-align: left;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody tr { border-bottom: 1px solid #f1f5f9; transition: background 0.1s; }
+    tbody tr:hover { background: #f8faff; }
+    tbody td {
+      padding: 8px 14px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .td-empty { color: #d1d5db; }
+
+    /* ============================================================
+       PROGRESS BAR
+    ============================================================ */
+    .progress-track {
+      background: #e5e7eb;
+      border-radius: 4px;
+      height: 5px;
+      overflow: hidden;
+      flex: 1;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--grad-blue);
+      border-radius: 4px;
+      transition: width 0.3s ease;
+    }
+
+    /* ============================================================
+       SPINNER
+    ============================================================ */
+    .spinner {
+      display: inline-block;
+      width: 15px; height: 15px;
+      border: 2px solid rgba(255,255,255,0.35);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.65s linear infinite;
+    }
+    .spinner-blue {
+      border-color: rgba(59,130,246,0.25);
+      border-top-color: var(--blue);
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ============================================================
+       TOAST
+    ============================================================ */
+    #toast-container {
+      position: fixed;
+      bottom: 20px; right: 20px;
+      z-index: 9999;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .toast {
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      min-width: 280px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+      display: flex; align-items: center; gap: 10px;
+      animation: toastIn 0.25s ease;
+      border: 1px solid transparent;
+    }
+    .toast-success { background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
+    .toast-error   { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+    .toast-info    { background: #eff6ff; color: #1e40af; border-color: #bfdbfe; }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateX(20px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    /* ============================================================
+       PLACEHOLDER
+    ============================================================ */
+    .table-placeholder {
+      padding: 48px 20px;
+      text-align: center;
+      color: #9ca3af;
+    }
+    .table-placeholder p { font-size: 13px; margin-top: 10px; font-weight: 500; }
+
+    /* ============================================================
+       BADGE
+    ============================================================ */
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 9px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-blue  { background: #eff6ff; color: #1d4ed8; }
+    .badge-green { background: #f0fdf4; color: #166534; }
+    .badge-orange{ background: #fff7ed; color: #92400e; }
+
+    /* scrollbar body */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  </style>
+</head>
+
+<body>
+
+<!-- ================================================================
+     SIDEBAR
+================================================================ -->
+<aside id="sidebar">
+  <!-- Logo -->
+  <div class="sidebar-logo">
+    <div class="sidebar-logo-icon">
+      <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+      </svg>
+    </div>
+    <span class="sidebar-logo-text">SKU<br>Compiler</span>
+  </div>
+
+  <!-- Nav -->
+  <nav class="sidebar-nav">
+    <button class="nav-item active" onclick="showPage('dashboard')">
+      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+      </svg>
+      Dashboard
+    </button>
+    <button class="nav-item" onclick="showPage('upload')">
+      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+      </svg>
+      Upload Files
+    </button>
+    <button class="nav-item" onclick="showPage('preview')">
+      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18M10 3v18M14 3v18"/>
+      </svg>
+      Preview Data
+    </button>
+    <button class="nav-item" onclick="showPage('results')">
+      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+      </svg>
+      Results
+    </button>
+    <button class="nav-item" onclick="showPage('export')">
+      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+      </svg>
+      Export History
+    </button>
+
+    <div style="height:1px;background:rgba(255,255,255,0.1);margin:10px 0;"></div>
+
+    <button class="nav-item" onclick="showPage('settings')">
+      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+      </svg>
+      Settings
+    </button>
+    <button class="nav-item">
+      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+      </svg>
+      Help
+    </button>
+  </nav>
+
+  <!-- Footer secure badge -->
+  <div class="sidebar-footer">
+    <div class="sidebar-secure-badge">
+      <svg class="mx-auto mb-1" width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="rgba(255,255,255,0.5)" stroke-width="1.5" style="display:block;margin:0 auto 4px;">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+      </svg>
+      <p>All processing is done<br>locally in your browser</p>
+      <div style="display:flex;justify-content:center;margin-top:6px;">
+        <span class="secure-dot">
+          <svg width="9" height="9" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+          100% Secure
+        </span>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- ================================================================
+     MAIN
+================================================================ -->
+<div id="main">
+
+  <!-- TOP BAR -->
+  <header id="topbar">
+    <div>
+      <div class="topbar-title">SKU Upload Compiler <span>✨</span></div>
+      <div class="topbar-sub">Failed upload reconciliation &amp; price matching engine</div>
+    </div>
+    <div class="topbar-right">
+      <!-- Flag + locale -->
+      <div class="locale-chip" id="locale-chip">
+        <span id="locale-flag">🌐</span>
+        <span id="locale-text">Detecting…</span>
+      </div>
+      <div class="delimiter-chip" id="delimiter-chip">Delimiter: ,</div>
+      <button class="theme-btn" title="Toggle theme" onclick="toggleTheme()">
+        <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- CONTENT -->
+  <div id="content">
+
+    <!-- ============================================================
+         ROW 1: Upload panels (side by side)
+    ============================================================ -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;">
+
+      <!-- Panel 1: Failed Upload CSVs -->
+      <div class="card" style="padding:20px;">
+        <div class="upload-panel-header">
+          <div style="display:flex;align-items:flex-start;gap:10px;">
+            <div class="step-badge">1</div>
+            <div>
+              <div class="panel-title">Failed Upload CSVs</div>
+              <div class="panel-sub">Upload multiple CSV files (only rows with error_message will be processed)</div>
+            </div>
+          </div>
+          <span class="badge badge-blue" id="csv-count-badge">0 files</span>
+        </div>
+
+        <div
+          id="failed-drop-zone"
+          class="drop-zone"
+          onclick="document.getElementById('failed-file-input').click()"
+          role="button"
+          aria-label="Upload failed CSV files"
+        >
+          <!-- Upload cloud icon — blue -->
+          <div class="drop-icon">
+            <svg width="44" height="44" fill="none" viewBox="0 0 80 80">
+              <circle cx="40" cy="40" r="40" fill="#eff6ff"/>
+              <path d="M28 48a8 8 0 01-1-15.9A12 12 0 0150.9 32 8 8 0 0152 48" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M33 44l7-7 7 7M40 37v15" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="drop-title">Drag &amp; drop CSV files here</div>
+          <div class="drop-sub">or click to browse</div>
+        </div>
+        <input id="failed-file-input" type="file" accept=".csv" multiple class="hidden" style="display:none"/>
+
+        <!-- File pills list -->
+        <div id="failed-file-list" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;"></div>
+      </div>
+
+      <!-- Panel 2: Master Pricing Sheet -->
+      <div class="card" style="padding:20px;">
+        <div class="upload-panel-header">
+          <div style="display:flex;align-items:flex-start;gap:10px;">
+            <div class="step-badge green">2</div>
+            <div>
+              <div class="panel-title">Master Pricing Sheet</div>
+              <div class="panel-sub">Upload master pricing file (CSV or XLSX)</div>
+            </div>
+          </div>
+          <span class="badge badge-orange" id="master-status-badge">Not loaded</span>
+        </div>
+
+        <div
+          id="master-drop-zone"
+          class="drop-zone"
+          onclick="document.getElementById('master-file-input').click()"
+          role="button"
+          aria-label="Upload master pricing sheet"
+        >
+          <!-- Document icon — green -->
+          <div class="drop-icon">
+            <svg width="44" height="44" fill="none" viewBox="0 0 80 80">
+              <circle cx="40" cy="40" r="40" fill="#f0fdf4"/>
+              <rect x="24" y="20" width="24" height="32" rx="3" stroke="#10b981" stroke-width="2.5"/>
+              <path d="M30 30h12M30 35h12M30 40h8" stroke="#10b981" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="52" cy="50" r="8" fill="#10b981"/>
+              <path d="M49 50l2 2 4-4" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="drop-title">Drag &amp; drop file here</div>
+          <div class="drop-sub">or click to browse</div>
+        </div>
+        <input id="master-file-input" type="file" accept=".csv,.xlsx,.xls" style="display:none"/>
+
+        <div id="master-file-info" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;"></div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         ROW 2: Summary Overview
+    ============================================================ -->
+    <div class="card" style="padding:20px;margin-bottom:20px;">
+      <div class="section-header">
+        <div>
+          <div class="section-title" style="display:flex;align-items:center;gap:8px;">
+            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color:#6b7280">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+            </svg>
+            Summary Overview
+          </div>
+          <div class="section-sub">Live statistics will appear here after processing</div>
+        </div>
+        <button class="btn-clear" onclick="clearAll()">
+          <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+          </svg>
+          Clear All
+        </button>
+      </div>
+
+      <!-- Stat cards -->
+      <div class="stat-cards-grid">
+
+        <!-- Uploaded Files -->
+        <div class="stat-card grad-blue">
+          <div class="stat-card-icon">
+            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+          </div>
+          <div class="stat-card-label">
+            <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+            </svg>
+            Uploaded Files
+          </div>
+          <div class="stat-card-value" id="stat-files">0</div>
+          <div class="stat-card-sub">Files</div>
+        </div>
+
+        <!-- Unique Campaigns -->
+        <div class="stat-card grad-purple">
+          <div class="stat-card-icon">
+            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+          </div>
+          <div class="stat-card-label">
+            <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/>
+            </svg>
+            Unique Campaigns
+          </div>
+          <div class="stat-card-value" id="stat-campaigns">0</div>
+          <div class="stat-card-sub">Campaign IDs</div>
+        </div>
+
+        <!-- Unique SKUs -->
+        <div class="stat-card grad-cyan">
+          <div class="stat-card-icon">
+            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+            </svg>
+          </div>
+          <div class="stat-card-label">
+            <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
+            </svg>
+            Unique SKUs
+          </div>
+          <div class="stat-card-value" id="stat-skus">0</div>
+          <div class="stat-card-sub">SKU Numbers</div>
+        </div>
+
+        <!-- Error Rows -->
+        <div class="stat-card grad-orange">
+          <div class="stat-card-icon">
+            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+            </svg>
+          </div>
+          <div class="stat-card-label">
+            <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            Error Rows
+          </div>
+          <div class="stat-card-value" id="stat-error-rows">0</div>
+          <div class="stat-card-sub">Rows Processed</div>
+        </div>
+
+        <!-- Mastersheet Matches -->
+        <div class="stat-card grad-green">
+          <div class="stat-card-icon">
+            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+          </div>
+          <div class="stat-card-label">
+            <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+            </svg>
+            Mastersheet Matches
+          </div>
+          <div class="stat-card-value" id="stat-matched">0</div>
+          <div class="stat-card-sub">Rows Matched</div>
+        </div>
+
+        <!-- Fallback Prices -->
+        <div class="stat-card grad-red">
+          <div class="stat-card-icon">
+            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+            </svg>
+          </div>
+          <div class="stat-card-label">
+            <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4"/>
+            </svg>
+            Fallback Prices
+          </div>
+          <div class="stat-card-value" id="stat-fallback">0</div>
+          <div class="stat-card-sub">Used Original Price</div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ============================================================
+         ROW 3: Action Buttons
+    ============================================================ -->
+    <div style="display:flex;align-items:center;gap:14px;margin-bottom:20px;flex-wrap:wrap;">
+
+      <button id="btn-process" class="btn-process" disabled>
+        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+        Process Data
+        <span style="font-size:11px;opacity:0.75;font-weight:500;">Start processing &amp; matching</span>
+      </button>
+
+      <button id="btn-export" class="btn-export" disabled>
+        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+        </svg>
+        Export CSV
+        <span style="font-size:11px;opacity:0.75;font-weight:500;">Download compiled results</span>
+      </button>
+
+      <!-- Secure info -->
+      <div class="secure-info-card">
+        <div class="secure-info-icon">
+          <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#10b981" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+          </svg>
+        </div>
+        <div style="flex:1">
+          <div style="font-size:13px;font-weight:700;color:var(--text-primary);">100% Local Processing</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Your data never leaves your browser.<br>All processing is done locally.</div>
+        </div>
+        <div class="secure-check">
+          <svg width="12" height="12" fill="white" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+        </div>
+      </div>
+
+      <!-- Progress (hidden by default) -->
+      <div id="progress-section" style="display:none;flex:1;min-width:200px;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+          <div class="spinner spinner-blue"></div>
+          <span id="progress-label" style="font-size:12px;color:var(--text-secondary);font-weight:500;">Processing…</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-bar-fill" class="progress-fill" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         ROW 4: Preview Table
+    ============================================================ -->
+    <div class="card" style="padding:20px;margin-bottom:20px;">
+      <div class="section-header" style="margin-bottom:14px;">
+        <div>
+          <div class="section-title">Output Preview</div>
+          <span id="preview-row-count" style="font-size:12px;color:var(--text-secondary);">— Process data to see compiled output —</span>
+        </div>
+        <span class="badge badge-orange" id="preview-limit-note" style="display:none;">Showing first 1000 rows</span>
+      </div>
+
+      <div class="table-wrap" id="table-wrap">
+        <div class="table-placeholder" id="table-placeholder">
+          <svg width="40" height="40" fill="none" viewBox="0 0 24 24" stroke="#d1d5db" stroke-width="1" style="margin:0 auto">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18M10 3v18M14 3v18M3 3h18v18H3z"/>
+          </svg>
+          <p>Process data to see compiled output</p>
+        </div>
+        <table id="preview-table" style="display:none;">
+          <thead id="preview-thead"></thead>
+          <tbody id="preview-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         ROW 5: Feature Cards
+    ============================================================ -->
+    <div class="feature-cards-grid">
+
+      <div class="feature-card">
+        <div class="feature-icon" style="background:#eff6ff;">
+          <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#3b82f6" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h4a1 1 0 010 2H5.414l4.293 4.293a1 1 0 01-1.414 1.414L4 6.414V8a1 1 0 01-2 0V4zm16 0a1 1 0 00-1-1h-4a1 1 0 000 2h2.586l-4.293 4.293a1 1 0 001.414 1.414L18 6.414V8a1 1 0 002 0V4z"/>
+          </svg>
+        </div>
+        <div class="feature-title">Smart Filtering</div>
+        <div class="feature-desc">Only rows with <code>error_message</code> will be processed</div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon" style="background:#f0fdf4;">
+          <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#10b981" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+          </svg>
+        </div>
+        <div class="feature-title">Price Matching</div>
+        <div class="feature-desc">Match by <code>campaign_id</code> + <code>sku_number</code> with fallback to original price</div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon" style="background:#faf5ff;">
+          <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#8b5cf6" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/>
+          </svg>
+        </div>
+        <div class="feature-title">Dynamic Columns</div>
+        <div class="feature-desc">Automatically detects columns from your uploaded files</div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon" style="background:#fff7ed;">
+          <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#f59e0b" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/>
+          </svg>
+        </div>
+        <div class="feature-title">Auto Delimiter</div>
+        <div class="feature-desc">Exports CSV with delimiter based on your locale</div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon" style="background:#fef2f2;">
+          <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#ef4444" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+          </svg>
+        </div>
+        <div class="feature-title">High Performance</div>
+        <div class="feature-desc">Optimized for large files and bulk processing</div>
+      </div>
+
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /main -->
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+
+<!-- ================================================================
+     JAVASCRIPT — Full application logic (all modules preserved)
+================================================================ -->
+<script>
+/**
+ * ============================================================
+ * SKU Upload Compiler — Client-Side Dashboard
+ * ============================================================
+ * Modules:
+ *   LocaleDetector  — browser locale → CSV delimiter
+ *   Normalizer      — column/value normalization, null-safe
+ *   FileManager     — CSV (PapaParse) + XLSX (SheetJS) parsing
+ *   DataProcessor   — filter, match, assemble output rows
+ *   StatsManager    — stat card updates
+ *   TableRenderer   — efficient DOM table rendering (up to 1000 rows)
+ *   ExportManager   — locale-aware CSV export
+ *   UIManager       — toasts, progress, pills, button states
+ *   DragDrop        — drag-drop event attachment
+ *   App             — main controller / wiring
+ * ============================================================
+ */
+
+// ==============================================================
+// CONSTANTS — Exact output column order per specification
+// ==============================================================
+const OUTPUT_COLUMNS = [
+  'error_message',       // 1  — always empty string
+  'campaign_id',         // 2  — from original file
+  'location_id',         // 3  — from original file
+  'sku_number',          // 4  — from original file
+  'final_price',         // 5  — mastersheet match or fallback discounted_price
+  'discount_percentage', // 6  — always empty string
+  'discount_stock',      // 7  — from original file
+  'global_daily_quota',  // 8  — from original file
+  'daily_quota',         // 9  — from original file
+  'group_user',          // 10 — from original file
+  'segment_id',          // 11 — always empty string
+  'segment_name',        // 12 — always empty string
+  'split_cost_astro',    // 13 — default 0 (numeric)
+];
+
+// ==============================================================
+// APP STATE
+// ==============================================================
+const AppState = {
+  failedFiles:    [],         // File[] uploaded failed CSVs
+  masterFile:     null,       // File master pricing sheet
+  masterPriceMap: new Map(),  // Map<lookupKey, finalPrice>
+  outputRows:     [],         // Processed output rows
+  isProcessed:    false,
+  csvDelimiter:   ',',
+};
+
+// ==============================================================
+// LOCALE DETECTOR
+// ==============================================================
+const LocaleDetector = {
+  detect() {
+    const locale = (navigator.language || navigator.userLanguage || 'en').toLowerCase();
+    const isIndonesian = locale.startsWith('id');
+    return { locale, delimiter: isIndonesian ? ';' : ',' };
+  },
+  apply() {
+    const { locale, delimiter } = this.detect();
+    AppState.csvDelimiter = delimiter;
+
+    // Update top bar chips
+    const flagEl  = document.getElementById('locale-flag');
+    const textEl  = document.getElementById('locale-text');
+    const delimEl = document.getElementById('delimiter-chip');
+
+    if (locale.startsWith('id')) {
+      flagEl.textContent  = '🇮🇩';
+      textEl.textContent  = 'Locale: Indonesia (ID)';
+    } else if (locale.startsWith('en')) {
+      flagEl.textContent  = '🇺🇸';
+      textEl.textContent  = `Locale: ${locale.toUpperCase()}`;
+    } else {
+      flagEl.textContent  = '🌐';
+      textEl.textContent  = `Locale: ${locale.toUpperCase()}`;
+    }
+    delimEl.textContent = `Delimiter: ${delimiter}`;
+  },
+};
+
+// ==============================================================
+// NORMALIZER
+// ==============================================================
+const Normalizer = {
+  header(raw) {
+    if (raw == null) return '';
+    return String(raw)
+      .replace(/^\uFEFF/, '').replace(/^\uFFFE/, '')
+      .trim().toLowerCase().replace(/\s+/g, '_');
+  },
+  value(raw) {
+    if (raw == null) return '';
+    return String(raw).trim().toLowerCase().replace(/\s+/g, ' ');
+  },
+  isErrorMessageEmpty(val) {
+    if (val == null) return true;
+    return String(val).trim() === '';
+  },
+  lookupKey(campaignId, skuNumber) {
+    return `${this.value(campaignId)}__${this.value(skuNumber)}`;
+  },
+  safeGet(row, headerMap, field) {
+    const originalKey = headerMap.get(field);
+    if (originalKey === undefined) return '';
+    const val = row[originalKey];
+    return val == null ? '' : String(val).trim();
+  },
+};
+
+// ==============================================================
+// FILE MANAGER
+// ==============================================================
+const FileManager = {
+  parseCSV(file) {
+    return new Promise((resolve, reject) => {
+      Papa.parse(file, {
+        header: true,
+        skipEmptyLines: true,
+        encoding: 'UTF-8',
+        complete(results) {
+          if (!results.data || results.data.length === 0) {
+            resolve({ rows: [], headerMap: new Map() });
+            return;
+          }
+          const headerMap = FileManager._buildHeaderMap(results.meta.fields || []);
+          resolve({ rows: results.data, headerMap });
+        },
+        error(err) {
+          reject(new Error(`PapaParse error in "${file.name}": ${err.message}`));
+        },
+      });
+    });
+  },
+
+  async parseMasterSheet(file) {
+    const ext = file.name.split('.').pop().toLowerCase();
+    if (ext === 'csv')                return this.parseCSV(file);
+    if (ext === 'xlsx' || ext === 'xls') return this._parseXLSX(file);
+    throw new Error(`Unsupported file type: .${ext}`);
+  },
+
+  _parseXLSX(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data     = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const sheet    = workbook.Sheets[workbook.SheetNames[0]];
+          if (!sheet) { resolve({ rows: [], headerMap: new Map() }); return; }
+          const rows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+          if (!rows.length) { resolve({ rows: [], headerMap: new Map() }); return; }
+          const headerMap = FileManager._buildHeaderMap(Object.keys(rows[0]));
+          resolve({ rows, headerMap });
+        } catch (err) {
+          reject(new Error(`XLSX parse error in "${file.name}": ${err.message}`));
+        }
+      };
+      reader.onerror = () => reject(new Error(`FileReader error reading "${file.name}"`));
+      reader.readAsArrayBuffer(file);
+    });
+  },
+
+  _buildHeaderMap(originalHeaders) {
+    const map = new Map();
+    for (const h of originalHeaders) {
+      const norm = Normalizer.header(h);
+      if (!map.has(norm)) map.set(norm, h);
+    }
+    return map;
+  },
+};
+
+// ==============================================================
+// DATA PROCESSOR
+// ==============================================================
+const DataProcessor = {
+  buildMasterPriceMap(rows, headerMap) {
+    AppState.masterPriceMap.clear();
+    for (const row of rows) {
+      const campaignId = Normalizer.safeGet(row, headerMap, 'campaign_id');
+      const skuNumber  = Normalizer.safeGet(row, headerMap, 'sku_number');
+      const finalPrice = Normalizer.safeGet(row, headerMap, 'final_price');
+      if (!campaignId && !skuNumber) continue;
+      AppState.masterPriceMap.set(Normalizer.lookupKey(campaignId, skuNumber), finalPrice);
+    }
+    console.info(`[DataProcessor] masterPriceMap: ${AppState.masterPriceMap.size} entries`);
+  },
+
+  processFileRows(rows, headerMap) {
+    const outputRows = [];
+    let matched = 0, fallback = 0, errorRowCount = 0;
+
+    for (const row of rows) {
+      // FILTER: skip rows without error_message
+      const errorMessage = Normalizer.safeGet(row, headerMap, 'error_message');
+      if (Normalizer.isErrorMessageEmpty(errorMessage)) continue;
+
+      errorRowCount++;
+
+      const campaignId       = Normalizer.safeGet(row, headerMap, 'campaign_id');
+      const locationId       = Normalizer.safeGet(row, headerMap, 'location_id');
+      const skuNumber        = Normalizer.safeGet(row, headerMap, 'sku_number');
+      const discountedPrice  = Normalizer.safeGet(row, headerMap, 'discounted_price');
+      const discountStock    = Normalizer.safeGet(row, headerMap, 'discount_stock');
+      const globalDailyQuota = Normalizer.safeGet(row, headerMap, 'global_daily_quota');
+      const dailyQuota       = Normalizer.safeGet(row, headerMap, 'daily_quota');
+      const groupUser        = Normalizer.safeGet(row, headerMap, 'group_user');
+
+      const lookupKey = Normalizer.lookupKey(campaignId, skuNumber);
+      let finalPrice;
+      if (AppState.masterPriceMap.has(lookupKey)) {
+        finalPrice = AppState.masterPriceMap.get(lookupKey);
+        matched++;
+      } else {
+        finalPrice = discountedPrice;
+        fallback++;
+      }
+
+      outputRows.push({
+        error_message:       '',
+        campaign_id:         campaignId,
+        location_id:         locationId,
+        sku_number:          skuNumber,
+        final_price:         finalPrice,
+        discount_percentage: '',
+        discount_stock:      discountStock,
+        global_daily_quota:  globalDailyQuota,
+        daily_quota:         dailyQuota,
+        group_user:          groupUser,
+        segment_id:          '',
+        segment_name:        '',
+        split_cost_astro:    0,
+      });
+    }
+
+    return { outputRows, matched, fallback, errorRowCount };
+  },
+
+  async processAll(onProgress) {
+    const allOutput = [];
+    let totalMatched = 0, totalFallback = 0, totalErrors = 0;
+    const fileCount = AppState.failedFiles.length;
+
+    for (let i = 0; i < fileCount; i++) {
+      const file = AppState.failedFiles[i];
+      onProgress(Math.round((i / fileCount) * 100), `Parsing ${file.name}… (${i+1}/${fileCount})`);
+      await new Promise(r => setTimeout(r, 0));
+
+      let parsed;
+      try { parsed = await FileManager.parseCSV(file); }
+      catch (err) { UIManager.toast(`Skipped "${file.name}": ${err.message}`, 'error'); continue; }
+
+      const result = this.processFileRows(parsed.rows, parsed.headerMap);
+      allOutput.push(...result.outputRows);
+      totalMatched  += result.matched;
+      totalFallback += result.fallback;
+      totalErrors   += result.errorRowCount;
+    }
+
+    onProgress(100, 'Done');
+    AppState.outputRows  = allOutput;
+    AppState.isProcessed = true;
+
+    const uniqueCampaigns = new Set(allOutput.map(r => r.campaign_id)).size;
+    const uniqueSKUs      = new Set(allOutput.map(r => r.sku_number)).size;
+    StatsManager.update({ files: fileCount, campaigns: uniqueCampaigns, skus: uniqueSKUs,
+      errorRows: totalErrors, matched: totalMatched, fallback: totalFallback });
+  },
+};
+
+// ==============================================================
+// STATS MANAGER
+// ==============================================================
+const StatsManager = {
+  update({ files, campaigns, skus, errorRows, matched, fallback }) {
+    this._set('stat-files',     files);
+    this._set('stat-campaigns', campaigns);
+    this._set('stat-skus',      skus);
+    this._set('stat-error-rows',errorRows);
+    this._set('stat-matched',   matched);
+    this._set('stat-fallback',  fallback);
+  },
+  _set(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = Number(val).toLocaleString();
+  },
+};
+
+// ==============================================================
+// TABLE RENDERER
+// ==============================================================
+const TableRenderer = {
+  MAX_PREVIEW_ROWS: 1000,
+
+  render(rows) {
+    const placeholder = document.getElementById('table-placeholder');
+    const table       = document.getElementById('preview-table');
+    const thead       = document.getElementById('preview-thead');
+    const tbody       = document.getElementById('preview-tbody');
+    const limitNote   = document.getElementById('preview-limit-note');
+    const rowCount    = document.getElementById('preview-row-count');
+
+    placeholder.style.display = 'none';
+    table.style.display = '';
+
+    // Header
+    thead.innerHTML = '';
+    const hr = document.createElement('tr');
+    OUTPUT_COLUMNS.forEach(col => {
+      const th = document.createElement('th');
+      th.textContent = col.replace(/_/g, ' ').toUpperCase();
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+
+    // Body — DocumentFragment for performance
+    tbody.innerHTML = '';
+    const fragment = document.createDocumentFragment();
+    const preview  = rows.slice(0, this.MAX_PREVIEW_ROWS);
+
+    for (const row of preview) {
+      const tr = document.createElement('tr');
+      for (const col of OUTPUT_COLUMNS) {
+        const td  = document.createElement('td');
+        const val = row[col];
+        if (val === '' || val == null) {
+          td.textContent = '—';
+          td.className   = 'td-empty';
+        } else {
+          td.textContent = String(val);
+        }
+        tr.appendChild(td);
+      }
+      fragment.appendChild(tr);
+    }
+    tbody.appendChild(fragment);
+
+    rowCount.textContent = `${rows.length.toLocaleString()} rows total`;
+    limitNote.style.display = rows.length > this.MAX_PREVIEW_ROWS ? '' : 'none';
+  },
+
+  clear() {
+    document.getElementById('table-placeholder').style.display = '';
+    document.getElementById('preview-table').style.display = 'none';
+    document.getElementById('preview-row-count').textContent = '— Process data to see compiled output —';
+    document.getElementById('preview-limit-note').style.display = 'none';
+  },
+};
+
+// ==============================================================
+// EXPORT MANAGER
+// ==============================================================
+const ExportManager = {
+  exportCSV() {
+    if (!AppState.outputRows || AppState.outputRows.length === 0) {
+      UIManager.toast('No data to export. Process files first.', 'error');
+      return;
+    }
+
+    const delimiter = AppState.csvDelimiter;
+    const lines = [];
+
+    lines.push(OUTPUT_COLUMNS.map(c => this._escape(c, delimiter)).join(delimiter));
+
+    for (const row of AppState.outputRows) {
+      lines.push(OUTPUT_COLUMNS.map(c => this._escape(String(row[c] ?? ''), delimiter)).join(delimiter));
+    }
+
+    const BOM  = '\uFEFF';
+    const blob = new Blob([BOM + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const ts   = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const name = `compiled_sku_${ts}.csv`;
+
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    UIManager.toast(`Exported ${AppState.outputRows.length.toLocaleString()} rows → ${name}`, 'success');
+  },
+
+  _escape(val, delimiter) {
+    const s = String(val ?? '');
+    if (s.includes(delimiter) || s.includes('"') || s.includes('\n') || s.includes('\r')) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  },
+};
+
+// ==============================================================
+// UI MANAGER
+// ==============================================================
+const UIManager = {
+  toast(msg, type = 'info') {
+    const icons = {
+      success: '<svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>',
+      error:   '<svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>',
+      info:    '<svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+    };
+    const el = document.createElement('div');
+    el.className = `toast toast-${type}`;
+    el.innerHTML = `${icons[type] || ''}<span>${msg}</span>`;
+    document.getElementById('toast-container').appendChild(el);
+    setTimeout(() => { el.style.opacity='0'; el.style.transition='opacity 0.3s'; setTimeout(()=>el.remove(),350); }, 4000);
+  },
+
+  setProgress(pct, label) {
+    document.getElementById('progress-bar-fill').style.width = `${pct}%`;
+    document.getElementById('progress-label').textContent = label;
+  },
+
+  showProgress(visible) {
+    document.getElementById('progress-section').style.display = visible ? 'flex' : 'none';
+    document.getElementById('progress-section').style.flexDirection = 'column';
+  },
+
+  setProcessEnabled(enabled) { document.getElementById('btn-process').disabled = !enabled; },
+  setExportEnabled(enabled)  { document.getElementById('btn-export').disabled  = !enabled; },
+
+  renderFailedFilePills() {
+    const container = document.getElementById('failed-file-list');
+    const badge     = document.getElementById('csv-count-badge');
+    container.innerHTML = '';
+
+    const visible = AppState.failedFiles.slice(0, 5);
+    for (const file of visible) {
+      const pill = document.createElement('div');
+      pill.className = 'file-pill';
+      pill.innerHTML = `
+        <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+        ${this._trunc(file.name, 28)}`;
+      container.appendChild(pill);
+    }
+    if (AppState.failedFiles.length > 5) {
+      const more = document.createElement('span');
+      more.className = 'file-pill-count';
+      more.textContent = `+${AppState.failedFiles.length - 5} more`;
+      container.appendChild(more);
+    }
+
+    badge.textContent = `${AppState.failedFiles.length} file${AppState.failedFiles.length !== 1 ? 's' : ''}`;
+    this._checkReady();
+  },
+
+  renderMasterFilePill() {
+    const container = document.getElementById('master-file-info');
+    const badge     = document.getElementById('master-status-badge');
+    container.innerHTML = '';
+
+    if (!AppState.masterFile) {
+      badge.textContent = 'Not loaded';
+      badge.className   = 'badge badge-orange';
+      return;
+    }
+
+    const pill = document.createElement('div');
+    pill.className = 'file-pill';
+    pill.style.background   = '#f0fdf4';
+    pill.style.borderColor  = '#bbf7d0';
+    pill.style.color        = '#166534';
+    pill.innerHTML = `
+      <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+      </svg>
+      ${this._trunc(AppState.masterFile.name, 34)}
+      <span style="opacity:0.6">${this._bytes(AppState.masterFile.size)}</span>`;
+    container.appendChild(pill);
+
+    badge.textContent = 'Loaded ✓';
+    badge.className   = 'badge badge-green';
+    this._checkReady();
+  },
+
+  _checkReady() {
+    this.setProcessEnabled(AppState.failedFiles.length > 0 && AppState.masterFile !== null);
+  },
+
+  _trunc(s, n) { return s.length > n ? s.slice(0, n-1) + '…' : s; },
+  _bytes(b) {
+    if (b < 1024) return b + ' B';
+    if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+    return (b/1048576).toFixed(1) + ' MB';
+  },
+};
+
+// ==============================================================
+// DRAG & DROP
+// ==============================================================
+const DragDrop = {
+  attach(zone, onDrop) {
+    zone.addEventListener('dragover',  (e) => { e.preventDefault(); zone.classList.add('drag-over'); });
+    zone.addEventListener('dragleave', (e) => { e.preventDefault(); zone.classList.remove('drag-over'); });
+    zone.addEventListener('drop',      (e) => {
+      e.preventDefault(); zone.classList.remove('drag-over');
+      if (e.dataTransfer?.files?.length) onDrop(e.dataTransfer.files);
+    });
+  },
+};
+
+// ==============================================================
+// SIDEBAR NAV (purely visual — all on one page)
+// ==============================================================
+function showPage(page) {
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+  // All content is on one page; nav is cosmetic for UI fidelity
+}
+
+// ==============================================================
+// CLEAR ALL
+// ==============================================================
+function clearAll() {
+  AppState.failedFiles    = [];
+  AppState.masterFile     = null;
+  AppState.masterPriceMap.clear();
+  AppState.outputRows     = [];
+  AppState.isProcessed    = false;
+
+  UIManager.renderFailedFilePills();
+  UIManager.renderMasterFilePill();
+  UIManager.setExportEnabled(false);
+  UIManager.setProcessEnabled(false);
+  StatsManager.update({ files:0, campaigns:0, skus:0, errorRows:0, matched:0, fallback:0 });
+  TableRenderer.clear();
+  UIManager.toast('All data cleared.', 'info');
+}
+
+// ==============================================================
+// THEME TOGGLE (light/dark cosmetic)
+// ==============================================================
+function toggleTheme() {
+  UIManager.toast('Theme toggle — light mode is the default for this dashboard.', 'info');
+}
+
+// ==============================================================
+// MAIN APP CONTROLLER
+// ==============================================================
+const App = {
+  init() {
+    LocaleDetector.apply();
+    this._wireFailedUpload();
+    this._wireMasterUpload();
+    document.getElementById('btn-process').addEventListener('click', () => this.process());
+    document.getElementById('btn-export').addEventListener('click',  () => ExportManager.exportCSV());
+    console.info('[App] Initialized');
+  },
+
+  _wireFailedUpload() {
+    const input = document.getElementById('failed-file-input');
+    const zone  = document.getElementById('failed-drop-zone');
+
+    input.addEventListener('change', (e) => {
+      this._addFailedFiles(e.target.files);
+      input.value = '';
+    });
+
+    DragDrop.attach(zone, (files) => {
+      const csvFiles = Array.from(files).filter(f => f.name.toLowerCase().endsWith('.csv'));
+      if (!csvFiles.length) { UIManager.toast('Please drop CSV files only.', 'error'); return; }
+      this._addFailedFiles(csvFiles);
+    });
+  },
+
+  _addFailedFiles(files) {
+    const existing = new Set(AppState.failedFiles.map(f => `${f.name}-${f.size}`));
+    let added = 0;
+    for (const file of files) {
+      const key = `${file.name}-${file.size}`;
+      if (!existing.has(key)) { AppState.failedFiles.push(file); existing.add(key); added++; }
+    }
+    UIManager.renderFailedFilePills();
+    if (added > 0) UIManager.toast(`Added ${added} file${added !== 1 ? 's' : ''}.`, 'info');
+    else UIManager.toast('Files already added (deduplication active).', 'info');
+  },
+
+  _wireMasterUpload() {
+    const input = document.getElementById('master-file-input');
+    const zone  = document.getElementById('master-drop-zone');
+
+    input.addEventListener('change', (e) => {
+      if (e.target.files[0]) this._setMasterFile(e.target.files[0]);
+      input.value = '';
+    });
+
+    DragDrop.attach(zone, (files) => {
+      const ext = files[0].name.split('.').pop().toLowerCase();
+      if (!['csv','xlsx','xls'].includes(ext)) { UIManager.toast('Master sheet must be CSV or XLSX.', 'error'); return; }
+      this._setMasterFile(files[0]);
+    });
+  },
+
+  _setMasterFile(file) {
+    AppState.masterFile = file;
+    UIManager.renderMasterFilePill();
+    // Update drop zone visual
+    document.getElementById('master-drop-zone').classList.add('loaded');
+    UIManager.toast(`Master sheet loaded: ${file.name}`, 'success');
+  },
+
+  async process() {
+    if (!AppState.failedFiles.length) { UIManager.toast('Upload at least one failed CSV file.', 'error'); return; }
+    if (!AppState.masterFile)          { UIManager.toast('Upload a master pricing sheet.', 'error'); return; }
+
+    UIManager.setProcessEnabled(false);
+    UIManager.setExportEnabled(false);
+    UIManager.showProgress(true);
+    UIManager.setProgress(0, 'Loading master pricing sheet…');
+    TableRenderer.clear();
+
+    try {
+      await new Promise(r => setTimeout(r, 10));
+
+      let masterParsed;
+      try {
+        masterParsed = await FileManager.parseMasterSheet(AppState.masterFile);
+      } catch (err) {
+        UIManager.toast(`Master sheet error: ${err.message}`, 'error');
+        UIManager.setProcessEnabled(true);
+        UIManager.showProgress(false);
+        return;
+      }
+
+      UIManager.setProgress(10, 'Building price index…');
+      await new Promise(r => setTimeout(r, 10));
+      DataProcessor.buildMasterPriceMap(masterParsed.rows, masterParsed.headerMap);
+
+      UIManager.setProgress(15, 'Processing failed upload files…');
+      await DataProcessor.processAll((pct, label) => {
+        UIManager.setProgress(15 + Math.round(pct * 0.75), label);
+      });
+
+      UIManager.setProgress(92, 'Rendering preview…');
+      await new Promise(r => setTimeout(r, 10));
+      TableRenderer.render(AppState.outputRows);
+
+      UIManager.setProgress(100, 'Complete!');
+      UIManager.toast(`Done! ${AppState.outputRows.length.toLocaleString()} rows compiled.`, 'success');
+      UIManager.setExportEnabled(true);
+      UIManager.setProcessEnabled(true);
+      setTimeout(() => UIManager.showProgress(false), 1500);
+
+    } catch (err) {
+      console.error('[App.process]', err);
+      UIManager.toast(`Error: ${err.message}`, 'error');
+      UIManager.setProcessEnabled(true);
+      UIManager.showProgress(false);
+    }
+  },
+};
+
+document.addEventListener('DOMContentLoaded', () => App.init());
+</script>
+
+</body>
+</html>
